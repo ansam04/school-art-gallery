@@ -1,170 +1,580 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, Brush, Building2, ChevronLeft, ChevronRight, Eye, House, ImagePlus, Info, Layers, LogIn, LogOut, Menu, Move, Paintbrush, Search, Settings2, Shield, Trash2, UploadCloud, X } from 'lucide-react'
-import {SCHOOL,classes,sections,rooms,ROOM_ARTWORK_CAPACITY} from './data'
-import {configured,supabase} from './supabase'
-import {listArtworks,saveArtwork,deleteArtwork} from './gallery'
+import {
+  ArrowLeft, ArrowRight, ArrowUpRight, Brush, ChevronLeft, ChevronRight,
+  Eye, Flower2, ImagePlus, Info, LogIn, LogOut, Move, Palette, Printer,
+  Search, Settings2, Shield, Shapes, Trash2, UploadCloud, X
+} from 'lucide-react'
+import { SCHOOL, classes, sections, ROOM_ARTWORK_CAPACITY } from './data'
 
 const World = lazy(() => import('./World'))
-
-const emptyForm={student_name:'',class_id:1,section:'drawing',image:null}
-function locLabel(location){
-  if(location.type==='outside')return 'الساحة الخارجية'
-  if(location.type==='lobby')return 'البهو الرئيسي'
-  const klass=classes.find(c=>c.id===location.classId)?.label||''
-  if(location.type==='wing')return `جناح ${klass}`
-  return `${klass} / ${sections.find(s=>s.id===location.section)?.label||''}`
+const FIELD_ICONS = {
+  drawing: Palette,
+  ornament: Flower2,
+  printing: Printer,
+  ceramics: Shapes,
 }
-function App(){
-  const [location,setLocation]=useState({type:'outside'})
-  const [artworks,setArtworks]=useState([])
-  const [activeArt,setActiveArt]=useState(null)
-  const [loading,setLoading]=useState(configured)
-  const [error,setError]=useState('')
-  const [query,setQuery]=useState('')
-  const [panel,setPanel]=useState('gallery')
-  const [sidebarOpen,setSidebarOpen]=useState(false)
-  const [adminOpen,setAdminOpen]=useState(false)
-  const [session,setSession]=useState(null)
-  const [isAdmin,setIsAdmin]=useState(false)
-  const [authEmail,setAuthEmail]=useState('')
-  const [authPassword,setAuthPassword]=useState('')
-  const [authBusy,setAuthBusy]=useState(false)
-  const [adminMessage,setAdminMessage]=useState('')
-  const [working,setWorking]=useState(false)
-  const [editing,setEditing]=useState(null)
-  const [form,setForm]=useState(emptyForm)
-  const [savedPhoto,setSavedPhoto]=useState(null)
-  const [artOffset,setArtOffset]=useState(0)
-  const currentRoom=location.type==='room' ? rooms.find(r=>r.classId===location.classId&&r.section===location.section) : null
-  const roomArtworks=useMemo(()=>artworks.filter(a=>Number(a.class_id)===location.classId&&a.section===location.section),[artworks,location])
-  const filteredArtworks=useMemo(()=>artworks.filter(a=>{
-    const match=[a.student_name,classes.find(c=>c.id===Number(a.class_id))?.label,sections.find(s=>s.id===a.section)?.label].join(' ').toLowerCase().includes(query.toLowerCase())
-    return match && (location.type!=='room'||(Number(a.class_id)===location.classId&&a.section===location.section))
-  }),[artworks,query,location])
-  const artworksPageCount=Math.max(1,Math.ceil((location.type==='room'?filteredArtworks.length:artworks.length)/ROOM_ARTWORK_CAPACITY))
-  const load=useCallback(async()=>{
-    if(!configured){setLoading(false);return}
-    try{const data=await listArtworks();setArtworks(data);setError('')}
-    catch(e){setError('تعذر تحميل الأعمال: '+e.message)}
-    finally{setLoading(false)}
-  },[])
-  useEffect(()=>{load()},[load])
-  useEffect(()=>{
-    if(!supabase)return
-    let active=true
-    async function checkAdmin(user){
-      if(!user){if(active)setIsAdmin(false);return}
-      const {data,error:readError}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle()
-      if(active){setIsAdmin(Boolean(data&&!readError));if(readError)setAdminMessage('تعذّر التحقق من صلاحية الإدارة: '+readError.message)}
+const emptyForm = { student_name: '', class_id: 1, section: 'drawing', image: null }
+
+function parseRoute(hash = window.location.hash) {
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  const section = sections.find(item => item.id === parts[0])
+  if (!section) return { page: 'home' }
+  if (parts.length === 1) return { page: 'field', section: section.id }
+  const classId = Number(parts[1])
+  if (Number.isInteger(classId) && classes.some(item => item.id === classId)) {
+    return { page: 'exhibition', section: section.id, classId }
+  }
+  return { page: 'field', section: section.id }
+}
+
+function routeHash(route) {
+  if (route.page === 'home') return '#/'
+  if (route.page === 'field') return '#/' + route.section
+  return '#/' + route.section + '/' + route.classId
+}
+
+function App() {
+  const [route, setRoute] = useState(() => parseRoute())
+  const [artworks, setArtworks] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [artOffset, setArtOffset] = useState(0)
+  const [activeArt, setActiveArt] = useState(null)
+
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [cloudConfigured, setCloudConfigured] = useState(null)
+  const [session, setSession] = useState(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [authEmail, setAuthEmail] = useState('')
+  const [authPassword, setAuthPassword] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [adminMessage, setAdminMessage] = useState('')
+  const [working, setWorking] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [form, setForm] = useState(emptyForm)
+  const [savedPhoto, setSavedPhoto] = useState(null)
+
+  const currentSection = sections.find(item => item.id === route.section) || null
+  const currentClass = classes.find(item => item.id === route.classId) || null
+  const fieldArtworks = useMemo(
+    () => artworks.filter(item => item.section === route.section),
+    [artworks, route.section]
+  )
+  const roomArtworks = useMemo(
+    () => artworks.filter(item =>
+      Number(item.class_id) === route.classId && item.section === route.section
+    ),
+    [artworks, route.classId, route.section]
+  )
+  const filteredArtworks = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase()
+    if (!term) return roomArtworks
+    return roomArtworks.filter(item =>
+      item.student_name?.toLocaleLowerCase().includes(term)
+    )
+  }, [roomArtworks, query])
+  const pageCount = Math.max(1, Math.ceil(filteredArtworks.length / ROOM_ARTWORK_CAPACITY))
+  const visibleArtworks = filteredArtworks.slice(
+    artOffset * ROOM_ARTWORK_CAPACITY,
+    (artOffset + 1) * ROOM_ARTWORK_CAPACITY
+  )
+
+  const navigate = useCallback(nextRoute => {
+    const nextHash = routeHash(nextRoute)
+    setRoute(nextRoute)
+    setQuery('')
+    setArtOffset(0)
+    setActiveArt(null)
+    if (window.location.hash !== nextHash) window.location.hash = nextHash
+  }, [])
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setRoute(parseRoute())
+      setQuery('')
+      setArtOffset(0)
+      setActiveArt(null)
     }
-    supabase.auth.getSession().then(({data})=>{if(active){setSession(data.session);checkAdmin(data.session?.user)}})
-    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
-      if(active){setSession(nextSession);checkAdmin(nextSession?.user)}
-    })
-    return()=>{active=false;subscription.unsubscribe()}
-  },[])
-  const go=useCallback(next=>{setLocation(next);setPanel('gallery');setSidebarOpen(false);setActiveArt(null);setArtOffset(0)},[])
-  function openEditor(item=null){
+    window.addEventListener('hashchange', syncRoute)
+    return () => window.removeEventListener('hashchange', syncRoute)
+  }, [])
+
+  // The home page intentionally does not import the gallery data client or request artwork.
+  // Data is fetched only after a visitor chooses a field, a class, or opens administration.
+  useEffect(() => {
+    let active = true
+    const shouldLoad = adminOpen || route.page === 'field' || route.page === 'exhibition'
+    if (!shouldLoad) {
+      setArtworks([])
+      setLoading(false)
+      setError('')
+      return () => { active = false }
+    }
+
+    const filters = adminOpen
+      ? {}
+      : route.page === 'field'
+        ? { section: route.section }
+        : { section: route.section, classId: route.classId }
+
+    setLoading(true)
+    setError('')
+    import('./gallery')
+      .then(({ listArtworks }) => listArtworks(filters))
+      .then(data => {
+        if (active) setArtworks(data)
+      })
+      .catch(exception => {
+        if (active) setError('تعذر تحميل الأعمال: ' + exception.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [route.page, route.section, route.classId, adminOpen])
+
+  // Supabase and its authentication client are loaded only when the admin panel is opened.
+  useEffect(() => {
+    if (!adminOpen) return
+    let active = true
+    let subscription
+
+    async function initialiseAdmin() {
+      try {
+        const { configured, supabase } = await import('./supabase')
+        if (!active) return
+        setCloudConfigured(configured)
+        if (!supabase) {
+          setSession(null)
+          setIsAdmin(false)
+          return
+        }
+
+        const checkAdmin = async user => {
+          if (!user) {
+            if (active) setIsAdmin(false)
+            return
+          }
+          const { data, error: readError } = await supabase
+            .from('admin_users')
+            .select('user_id')
+            .eq('user_id', user.id)
+            .maybeSingle()
+          if (active) {
+            setIsAdmin(Boolean(data && !readError))
+            if (readError) setAdminMessage('تعذّر التحقق من صلاحية الإدارة: ' + readError.message)
+          }
+        }
+
+        const { data } = await supabase.auth.getSession()
+        if (!active) return
+        setSession(data.session)
+        await checkAdmin(data.session?.user)
+
+        const auth = await supabase.auth.onAuthStateChange((_event, nextSession) => {
+          if (!active) return
+          setSession(nextSession)
+          checkAdmin(nextSession?.user)
+        })
+        subscription = auth.data.subscription
+      } catch (exception) {
+        if (active) setAdminMessage('تعذّر تهيئة لوحة الإدارة: ' + exception.message)
+      }
+    }
+
+    initialiseAdmin()
+    return () => {
+      active = false
+      subscription?.unsubscribe()
+    }
+  }, [adminOpen])
+
+  useEffect(() => {
+    if (!adminOpen) return
+    const escape = event => {
+      if (event.key === 'Escape') setAdminOpen(false)
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [adminOpen])
+
+  function openEditor(item = null) {
     setEditing(item)
-    setSavedPhoto(item?.image_url||null)
-    setForm(item?{student_name:item.student_name,class_id:item.class_id,section:item.section,image:null}:{...emptyForm,class_id:location.classId||1,section:location.section||'drawing'})
+    setSavedPhoto(item?.image_url || null)
+    setForm(item
+      ? { student_name: item.student_name, class_id: item.class_id, section: item.section, image: null }
+      : { ...emptyForm, class_id: route.classId || 1, section: route.section || 'drawing' })
     setAdminMessage('')
   }
-  async function login(e){
-    e.preventDefault()
-    setAuthBusy(true);setAdminMessage('')
-    const {error:loginError}=await supabase.auth.signInWithPassword({email:authEmail.trim(),password:authPassword})
-    if(loginError)setAdminMessage('لم ينجح تسجيل الدخول: '+loginError.message)
-    else {setAdminMessage('تم تسجيل الدخول. سيتم التحقق من صلاحيات الإدارة.');setAuthPassword('')}
-    setAuthBusy(false)
+
+  async function login(event) {
+    event.preventDefault()
+    setAuthBusy(true)
+    setAdminMessage('')
+    try {
+      const { supabase } = await import('./supabase')
+      if (!supabase) throw new Error('إعداد Supabase غير مكتمل')
+      const { error: loginError } = await supabase.auth.signInWithPassword({
+        email: authEmail.trim(),
+        password: authPassword,
+      })
+      if (loginError) throw loginError
+      setAdminMessage('تم تسجيل الدخول. جارٍ التحقق من صلاحيات الإدارة.')
+      setAuthPassword('')
+    } catch (exception) {
+      setAdminMessage('لم ينجح تسجيل الدخول: ' + exception.message)
+    } finally {
+      setAuthBusy(false)
+    }
   }
-  async function logout(){await supabase.auth.signOut();setIsAdmin(false);setEditing(null);setAdminMessage('تم تسجيل الخروج')}
-  async function submitArtwork(e){
-    e.preventDefault()
-    if(!isAdmin)return
-    setWorking(true);setAdminMessage('')
-    try{
-      await saveArtwork(form,editing)
-      await load()
+
+  async function logout() {
+    try {
+      const { supabase } = await import('./supabase')
+      await supabase?.auth.signOut()
+      setIsAdmin(false)
+      setEditing(null)
+      setAdminMessage('تم تسجيل الخروج')
+    } catch (exception) {
+      setAdminMessage('تعذّر تسجيل الخروج: ' + exception.message)
+    }
+  }
+
+  async function refreshAdminArtworks() {
+    const { listArtworks } = await import('./gallery')
+    const data = await listArtworks()
+    setArtworks(data)
+  }
+
+  async function submitArtwork(event) {
+    event.preventDefault()
+    if (!isAdmin) return
+    setWorking(true)
+    setAdminMessage('')
+    try {
+      const { saveArtwork } = await import('./gallery')
+      await saveArtwork(form, editing)
+      await refreshAdminArtworks()
       openEditor(null)
-      setAdminMessage(editing?'تم تعديل العمل بنجاح':'تم رفع العمل بنجاح')
-    }catch(ex){setAdminMessage('تعذّر حفظ العمل: '+ex.message)}
-    finally{setWorking(false)}
+      setAdminMessage(editing ? 'تم تعديل العمل بنجاح' : 'تم رفع العمل بنجاح')
+    } catch (exception) {
+      setAdminMessage('تعذّر حفظ العمل: ' + exception.message)
+    } finally {
+      setWorking(false)
+    }
   }
-  async function removeArtwork(item){
-    if(!isAdmin||!window.confirm(`هل تريدين حذف عمل الطالبة «${item.student_name}» نهائيًا؟`))return
-    setWorking(true);setAdminMessage('')
-    try{await deleteArtwork(item);await load();if(activeArt?.id===item.id)setActiveArt(null);setAdminMessage('تم حذف العمل')}
-    catch(ex){setAdminMessage('تعذّر الحذف: '+ex.message)}
-    finally{setWorking(false)}
+
+  async function removeArtwork(item) {
+    if (!isAdmin || !window.confirm('هل تريدين حذف عمل الطالبة «' + item.student_name + '» نهائيًا؟')) return
+    setWorking(true)
+    setAdminMessage('')
+    try {
+      const { deleteArtwork } = await import('./gallery')
+      await deleteArtwork(item)
+      await refreshAdminArtworks()
+      if (activeArt?.id === item.id) setActiveArt(null)
+      setAdminMessage('تم حذف العمل')
+    } catch (exception) {
+      setAdminMessage('تعذّر الحذف: ' + exception.message)
+    } finally {
+      setWorking(false)
+    }
   }
-  useEffect(()=>{if(!adminOpen)return;const escape=e=>{if(e.key==='Escape')setAdminOpen(false)};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape)},[adminOpen])
-  const back=()=>location.type==='room'?go({type:'wing',classId:location.classId}):location.type==='wing'?go({type:'lobby'}):go({type:'outside'})
-  const title=locLabel(location)
-  return <div className="app" dir="rtl">
+
+  const home = () => navigate({ page: 'home' })
+  const backToClasses = () => navigate({ page: 'field', section: route.section })
+  const fieldIndex = Math.max(0, sections.findIndex(item => item.id === route.section))
+  const FieldIcon = currentSection ? (FIELD_ICONS[currentSection.id] || Brush) : Brush
+
+  return <div className="app portal-app" dir="rtl">
     <header className="topbar">
-      <div className="brand">
-        <div className="brand-emblem"><Brush size={24}/></div>
-        <div><div className="brand-eyebrow">مَتحف الإبداع · رحلة فنية افتراضية</div><h1>{SCHOOL}</h1></div>
-      </div>
+      <button className="brand brand-button" onClick={home} aria-label="العودة إلى الصفحة الرئيسية">
+        <span className="brand-emblem"><Brush size={24} /></span>
+        <span>
+          <span className="brand-eyebrow">مَتحف الإبداع · رحلة فنية افتراضية</span>
+          <span className="brand-title">{SCHOOL}</span>
+        </span>
+      </button>
       <div className="header-actions">
-        <span className="live-mark"><span className="live-dot"/> معرض ثلاثي الأبعاد</span>
-        <button className="outline-btn" onClick={()=>setAdminOpen(true)} aria-label="لوحة الإدارة"><Settings2 size={17}/><span>لوحة الإدارة</span></button>
-        <button className="square-btn menu-btn" onClick={()=>setSidebarOpen(v=>!v)} aria-label="القائمة"><Menu size={23}/></button>
+        <span className="live-mark"><span className="live-dot" /> أربعة مجالات فنية مستقلة</span>
+        <button className="outline-btn" onClick={() => { setAdminMessage(''); setAdminOpen(true) }} aria-label="لوحة الإدارة">
+          <Settings2 size={17} /><span>لوحة الإدارة</span>
+        </button>
       </div>
     </header>
-    <div className="workspace">
-      <aside className={`sidebar ${sidebarOpen?'sidebar--open':''}`}>
-        <div className="sidebar-head"><div className="side-kicker">دليل الزائرة</div><h2>استكشفي المعرض</h2><button className="mobile-close" onClick={()=>setSidebarOpen(false)} aria-label="إغلاق"><X size={18}/></button></div>
-        <nav className="side-nav" aria-label="أقسام المعرض">
-          <button className={`nav-option ${location.type==='outside'?'is-active':''}`} onClick={()=>go({type:'outside'})}><House size={18}/> واجهة المدرسة <ChevronLeft size={15}/></button>
-          <button className={`nav-option ${location.type==='lobby'?'is-active':''}`} onClick={()=>go({type:'lobby'})}><Building2 size={18}/> البهو الرئيسي <ChevronLeft size={15}/></button>
-          <div className="side-divider"><span>الأجنحة السبعة</span><span>07</span></div>
-          {classes.map(klass=><div className="wing-nav" key={klass.id}>
-            <button className={`nav-option ${location.classId===klass.id?'is-active':''}`} onClick={()=>go({type:'wing',classId:klass.id})}><Layers size={17}/>{klass.label}<ChevronLeft size={15}/></button>
-            {location.classId===klass.id&&<div className="subnav">{sections.map(sec=><button key={sec.id} className={location.section===sec.id&&location.type==='room'?'selected':''} onClick={()=>go({type:'room',classId:klass.id,section:sec.id})}><span className="section-bullet" style={{backgroundColor:sec.accent}}/>{sec.label}</button>)}</div>}
-          </div>)}
-        </nav>
-        <div className="sidebar-foot"><div className="stats-line"><div><b>07</b><small>أجنحة</small></div><div><b>28</b><small>قاعة</small></div><div><b>{artworks.length}</b><small>عمل فني</small></div></div><p>كل لوحة حقيقية تظهر بعد إضافتها من إدارة المعرض.</p></div>
-      </aside>
-      <main className="main-area">
-        <div className="viewport">
-          <Suspense fallback={<div>جاري تحميل المعرض...</div>}>
-            <World location={location} go={go} artworks={artworks} onArt={setActiveArt} artPage={artOffset}/>
-          </Suspense>
-          <div className="scene-top">
-            <div className="scene-breadcrumb"><span>المعرض</span><ChevronLeft size={13}/><strong>{title}</strong></div>
-            <div className="scene-chip"><Eye size={14}/> عرض تفاعلي 3D</div>
+
+    {route.page === 'home' && <main className="portal-home">
+      <section className="portal-hero">
+        <div className="portal-hero-copy">
+          <span className="eyebrow">VIRTUAL ART GALLERY</span>
+          <h2>أربعة مجالات،<br />ومساحة مفتوحة للإبداع.</h2>
+          <p>اختاري المجال الفني الذي ترغبين في استكشافه، ثم اختاري الفصل لزيارة معرضه ثلاثي الأبعاد ومشاهدة الأعمال الفنية.</p>
+          <div className="portal-stats">
+            <div><strong>04</strong><span>مجالات فنية</span></div>
+            <div><strong>07</strong><span>فصول دراسية</span></div>
+            <div><strong>28</strong><span>قاعة فنية</span></div>
           </div>
-          <div className="scene-bottom">
-            <div className="scene-caption"><span className="eyebrow">THE ART JOURNEY</span><h2>{location.type==='outside'?'حيث يبدأ الإبداع':title}</h2><p>{location.type==='outside'?'رحلة بين أروقة الفن، مستوحاة من إبداعات طالبات المدرسة':location.type==='lobby'?'اختاري أحد الأجنحة السبعة للانتقال إلى القاعات الفنية':location.type==='wing'?'أربع قاعات متخصصة، لكل منها طابعها ومساحة عرضها':currentRoom?.sectionLabel+' · قاعة مستقلة داخل '+currentRoom?.classLabel}</p></div>
+        </div>
+        <div className="portal-hero-art" aria-hidden="true">
+          <div className="hero-art-ring hero-art-ring-one" />
+          <div className="hero-art-ring hero-art-ring-two" />
+          <div className="hero-art-center"><Brush size={70} strokeWidth={1.1} /></div>
+          <span className="hero-art-caption">ART · CREATE · INSPIRE</span>
+        </div>
+      </section>
+
+      <section className="field-section">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">EXPLORE THE GALLERY</span>
+            <h2>اختاري المجال الفني</h2>
+            <p>أربعة روابط مستقلة، وفي كل مجال سبعة فصول.</p>
+          </div>
+          <span className="field-count">04 ART FIELDS</span>
+        </div>
+        <div className="field-grid">
+          {sections.map((section, index) => {
+            const Icon = FIELD_ICONS[section.id] || Brush
+            return <a
+              key={section.id}
+              href={'#/' + section.id}
+              className="field-card"
+              style={{ '--field-accent': section.accent }}
+            >
+              <span className="field-card-icon"><Icon size={30} strokeWidth={1.5} /></span>
+              <span className="field-card-copy">
+                <span className="field-card-index">0{index + 1} / ART FIELD</span>
+                <strong>{section.label}</strong>
+                <span className="field-card-description">{section.desc}</span>
+                <span className="field-card-count">اختيار الفصل <ArrowUpRight size={15} /></span>
+              </span>
+              <ArrowUpRight className="field-card-arrow" size={20} />
+            </a>
+          })}
+        </div>
+      </section>
+      <p className="portal-footnote"><Shield size={15} /> تُعرض الأعمال بعد إضافتها من لوحة الإدارة والحصول على الموافقات اللازمة للنشر.</p>
+    </main>}
+
+    {route.page === 'field' && currentSection && <main className="field-page">
+      <button className="back-link" onClick={home}><ArrowRight size={17} /> العودة إلى المجالات</button>
+      <section className="field-intro" style={{ '--field-accent': currentSection.accent }}>
+        <div className="field-intro-icon"><FieldIcon size={34} strokeWidth={1.45} /></div>
+        <div className="field-intro-copy">
+          <span className="eyebrow">ART FIELD / 0{fieldIndex + 1}</span>
+          <h2>{currentSection.label}</h2>
+          <p>{currentSection.desc}</p>
+        </div>
+        <div className="field-intro-count"><strong>07</strong><span>فصول متاحة</span></div>
+      </section>
+
+      <section className="class-picker">
+        <div className="class-picker-heading">
+          <span className="eyebrow">CHOOSE YOUR CLASS</span>
+          <h3>اختاري الفصل</h3>
+          <p>اختاري الفصل لفتح قاعته المستقلة داخل المعرض ثلاثي الأبعاد.</p>
+        </div>
+        <div className="class-grid">
+          {classes.map(klass => {
+            const count = fieldArtworks.filter(item => Number(item.class_id) === klass.id).length
+            return <button
+              key={klass.id}
+              className="class-card"
+              onClick={() => navigate({ page: 'exhibition', section: route.section, classId: klass.id })}
+            >
+              <span className="class-index">0{klass.id}</span>
+              <span className="class-info"><strong>{klass.label}</strong><small>{loading ? 'جارٍ تحميل الأعمال...' : count + ' عمل فني'}</small></span>
+              <ChevronLeft size={19} />
+            </button>
+          })}
+        </div>
+      </section>
+      <p className="field-page-note"><Shield size={15} /> تُعرض أعمال الطالبات بعد إضافتها من لوحة الإدارة واعتمادها للنشر.</p>
+    </main>}
+
+    {route.page === 'exhibition' && currentSection && currentClass && <main className="field-experience">
+      <section className="field-viewer-column">
+        <div className="field-viewport">
+          <Suspense fallback={<div className="scene-loading">جارٍ تحميل القاعة ثلاثية الأبعاد...</div>}>
+            <World
+              location={{ type: 'room', classId: route.classId, section: route.section }}
+              artworks={filteredArtworks}
+              onArt={setActiveArt}
+              artPage={artOffset}
+            />
+          </Suspense>
+          <div className="field-scene-top">
+            <div className="scene-breadcrumb">
+              <button onClick={backToClasses}>الفصول</button>
+              <ChevronLeft size={13} />
+              <strong>{currentClass.label}</strong>
+              <ChevronLeft size={13} />
+              <strong>{currentSection.label}</strong>
+            </div>
+            <div className="scene-chip"><Eye size={14} /> معرض ثلاثي الأبعاد</div>
+          </div>
+          <div className="field-scene-bottom">
+            <div className="scene-caption">
+              <span className="eyebrow">THE ART JOURNEY</span>
+              <h2>{currentSection.label}</h2>
+              <p>{currentClass.label} · قاعة مستقلة مخصصة لأعمال هذا المجال</p>
+            </div>
             <div className="scene-actions">
-              {location.type==='outside'?<button className="primary-btn" onClick={()=>go({type:'lobby'})}>ابدئي الزيارة <ArrowLeft size={18}/></button>:<button className="glass-btn" onClick={back}><ArrowRight size={17}/> رجوع</button>}
+              <button className="glass-btn" onClick={backToClasses}><ArrowRight size={17} /> اختيار فصل آخر</button>
             </div>
           </div>
           <div className="movement-pad" aria-label="التنقل بالكاميرا">
-            <button title="تحركي للأمام" onClick={()=>window.dispatchEvent(new CustomEvent('gallery:move',{detail:{forward:1.2}}))}><ArrowLeft className="move-up" size={17}/></button>
-            <div><button title="تحركي لليمين" onClick={()=>window.dispatchEvent(new CustomEvent('gallery:move',{detail:{side:1.2}}))}><ChevronRight size={17}/></button><button title="تحركي للخلف" onClick={()=>window.dispatchEvent(new CustomEvent('gallery:move',{detail:{forward:-1.2}}))}><ArrowRight className="move-down" size={17}/></button><button title="تحركي لليسار" onClick={()=>window.dispatchEvent(new CustomEvent('gallery:move',{detail:{side:-1.2}}))}><ChevronLeft size={17}/></button></div>
+            <button title="تحركي للأمام" onClick={() => window.dispatchEvent(new CustomEvent('gallery:move', { detail: { forward: 1.2 } }))}><ArrowLeft className="move-up" size={17} /></button>
+            <div>
+              <button title="تحركي لليمين" onClick={() => window.dispatchEvent(new CustomEvent('gallery:move', { detail: { side: 1.2 } }))}><ChevronRight size={17} /></button>
+              <button title="تحركي للخلف" onClick={() => window.dispatchEvent(new CustomEvent('gallery:move', { detail: { forward: -1.2 } }))}><ArrowRight className="move-down" size={17} /></button>
+              <button title="تحركي لليسار" onClick={() => window.dispatchEvent(new CustomEvent('gallery:move', { detail: { side: -1.2 } }))}><ChevronLeft size={17} /></button>
+            </div>
           </div>
         </div>
-        <div className="lower-bar"><span><Move size={14}/> اسحبي لتدوير المشهد · عجلة الفأرة للتقريب · W A S D للحركة</span><span>المشهد {location.type==='outside'?'01':location.type==='lobby'?'02':location.type==='wing'?'03':'04'} / 04</span></div>
-      </main>
-      <aside className="inspector">
-        <div className="inspector-tabs"><button className={panel==='gallery'?'selected':''} onClick={()=>setPanel('gallery')}>الأعمال الفنية</button><button className={panel==='about'?'selected':''} onClick={()=>setPanel('about')}>عن المعرض</button></div>
-        {panel==='gallery'?<div className="inspector-body"><h3>{location.type==='room'?'أعمال هذه القاعة':'مقتنيات المعرض'}</h3><p className="dimmed">{location.type==='room'?`${roomArtworks.length} أعمال مسجلة في ${title}`:`${artworks.length} أعمال معروضة في جميع القاعات`}</p>
-          <label className="searchbox"><Search size={17}/><input value={query} onChange={e=>{setQuery(e.target.value);setArtOffset(0)}} placeholder="بحث باسم الطالبة أو الفصل أو القسم..." aria-label="البحث عن عمل فني"/></label>
-          {loading?<div className="empty-state">جارٍ تحميل الأعمال...</div>:error?<div className="warning">{error} <button onClick={load}>إعادة المحاولة</button></div>:artworks.length===0?<div className="empty-state"><ImagePlus size={30}/><b>بانتظار الأعمال الفنية</b><p>لم نضف أعمال طالبات بعد. ستظهر هنا بمجرد إعداد التخزين ورفع الصور.</p></div>:filteredArtworks.length===0?<div className="empty-state">لا توجد أعمال مطابقة للبحث في هذه المساحة.</div>:<div className="art-list">{(location.type==='room'?filteredArtworks.slice(artOffset*ROOM_ARTWORK_CAPACITY,(artOffset+1)*ROOM_ARTWORK_CAPACITY):filteredArtworks).map(a=><button key={a.id} className="art-list-item" onClick={()=>setActiveArt(a)}><img src={a.image_url} alt={`عمل فني للطالبة ${a.student_name}`} loading="lazy"/><span><b>{a.student_name}</b><small>{classes.find(c=>c.id===Number(a.class_id))?.label} · {sections.find(s=>s.id===a.section)?.label}</small></span><ChevronLeft size={16}/></button>)}</div>}
-          {location.type==='room'&&filteredArtworks.length>ROOM_ARTWORK_CAPACITY&&<div className="pagination"><button disabled={artOffset===0} onClick={()=>setArtOffset(x=>Math.max(0,x-1))}>السابق</button><span>{artOffset+1} / {artworksPageCount}</span><button disabled={artOffset>=artworksPageCount-1} onClick={()=>setArtOffset(x=>x+1)}>التالي</button></div>}
-          <div className="note-box"><Shield size={18}/><span>يرجى الحصول على الموافقات اللازمة قبل نشر أسماء الطالبات أو صور أعمالهن.</span></div>
-        </div>:<div className="inspector-body"><div className="about-art"><Paintbrush size={33}/></div><h3>مساحة تحتفي بالإبداع</h3><p className="dimmed readable">معرض مدرسي افتراضي يضم سبعة أجنحة، لكل فصل أربع قاعات مخصصة للرسم والزخرفة والطباعة والخزف. تستطيع الزائرة التجول في المشاهد ثلاثية الأبعاد، والاطلاع على الأعمال بعد نشرها.</p><div className="discipline-list">{sections.map(s=><button key={s.id} onClick={()=>go({type:'room',classId:location.classId||1,section:s.id})}><span style={{backgroundColor:s.accent}}/>{s.label}<ChevronLeft size={16}/></button>)}</div><div className="note-box">الديكور الهندسي مجرد عناصر عرض؛ لا يُنسب إلى أي طالبة.</div></div>}
+        <div className="lower-bar">
+          <span><Move size={14} /> اسحبي لتدوير المشهد · عجلة الفأرة للتقريب · W A S D للحركة</span>
+          <span>{filteredArtworks.length} عمل فني في هذه القاعة</span>
+        </div>
+      </section>
+
+      <aside className="field-side-panel">
+        <div className="field-panel-heading">
+          <div><span className="eyebrow">EXHIBITION GUIDE</span><h3>أعمال {currentClass.label}</h3></div>
+          <button className="panel-home-button" onClick={home} title="العودة إلى المجالات"><ArrowUpRight size={17} /></button>
+        </div>
+        <div className="field-panel-body">
+          <p className="dimmed">{roomArtworks.length} عمل فني مسجل في قاعة {currentSection.label}</p>
+          <label className="searchbox">
+            <Search size={17} />
+            <input
+              value={query}
+              onChange={event => { setQuery(event.target.value); setArtOffset(0) }}
+              placeholder="بحث باسم الطالبة..."
+              aria-label="البحث عن عمل فني"
+            />
+          </label>
+          {loading
+            ? <div className="empty-state">جارٍ تحميل الأعمال...</div>
+            : error
+              ? <div className="warning">{error} <button onClick={() => window.location.reload()}>إعادة المحاولة</button></div>
+              : filteredArtworks.length === 0
+                ? <div className="empty-state"><ImagePlus size={30} /><b>{roomArtworks.length ? 'لا توجد نتائج مطابقة' : 'بانتظار الأعمال الفنية'}</b><p>{roomArtworks.length ? 'جرّبي البحث باسم مختلف.' : 'ستظهر أعمال هذا الفصل هنا بعد إضافتها من لوحة الإدارة.'}</p></div>
+                : <div className="art-list">
+                  {visibleArtworks.map(item => <button key={item.id} className="art-list-item" onClick={() => setActiveArt(item)}>
+                    <img src={item.image_url} alt={'عمل فني للطالبة ' + item.student_name} loading="lazy" />
+                    <span><b>{item.student_name}</b><small>{currentClass.label} · {currentSection.label}</small></span>
+                    <ChevronLeft size={16} />
+                  </button>)}
+                </div>
+          }
+          {filteredArtworks.length > ROOM_ARTWORK_CAPACITY && <div className="pagination">
+            <button disabled={artOffset === 0} onClick={() => setArtOffset(value => Math.max(0, value - 1))}>السابق</button>
+            <span>{artOffset + 1} / {pageCount}</span>
+            <button disabled={artOffset >= pageCount - 1} onClick={() => setArtOffset(value => value + 1)}>التالي</button>
+          </div>}
+          <div className="note-box"><Shield size={18} /><span>يرجى التأكد من وجود الموافقات اللازمة قبل نشر أسماء الطالبات أو صور أعمالهن.</span></div>
+        </div>
       </aside>
-    </div>
-    <footer className="footer"><span>المدرسة المتوسطة الثامنة بينبع البحر</span><span>معرض الفن الافتراضي · صُنع ليُكتشف</span></footer>
-    {activeArt&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setActiveArt(null)}}><section className="art-modal" role="dialog" aria-modal="true" aria-label="تفاصيل العمل الفني"><button className="close-modal" onClick={()=>setActiveArt(null)} aria-label="إغلاق"><X size={22}/></button><img src={activeArt.image_url} alt={`عمل فني للطالبة ${activeArt.student_name}`}/><div className="art-details"><span className="eyebrow">ARTWORK DETAILS</span><h2>تفاصيل العمل الفني</h2><p><b>الطالبة:</b> {activeArt.student_name}</p><p><b>الفصل:</b> {classes.find(c=>c.id===Number(activeArt.class_id))?.label}</p><p><b>نوع الفن:</b> {sections.find(s=>s.id===activeArt.section)?.label}</p><button className="primary-btn" onClick={()=>{go({type:'room',classId:Number(activeArt.class_id),section:activeArt.section});setActiveArt(null)}}>زيارة القاعة <ArrowLeft size={16}/></button></div></section></div>}
-    {adminOpen&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setAdminOpen(false)}}><section className="admin-modal" role="dialog" aria-modal="true" aria-label="لوحة إدارة المعرض"><div className="admin-header"><div><span className="eyebrow">ADMINISTRATION</span><h2>إدارة الأعمال الفنية</h2></div><button onClick={()=>setAdminOpen(false)} aria-label="إغلاق"><X size={22}/></button></div>
-      {!configured?<div className="admin-unconfigured"><Info size={32}/><h3>إعداد التخزين السحابي مطلوب</h3><p>واجهة المعرض تعمل الآن، لكن رفع الصور وتعديلها وحذفها غير مفعلة حتى تنشئي مشروع Supabase وتضبطي صلاحيات الإدارة وتربطي مفاتيح الاتصال العامة.</p><p>ستجدين دليل الإعداد لاحقًا داخل ملف <code>README_AR.md</code>، ولا تضعي أبدًا كلمة مرور أو مفتاح service_role في ملفات الموقع.</p></div>:!session?<form className="admin-form" onSubmit={login}><h3>تسجيل دخول مسؤولة المعرض</h3><label>البريد الإلكتروني<input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} autoComplete="email"/></label><label>كلمة المرور<input required type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} autoComplete="current-password"/></label><button className="primary-btn" disabled={authBusy}><LogIn size={16}/>{authBusy?'جارٍ التحقق...':'دخول'}</button></form>:!isAdmin?<div className="admin-unconfigured"><Shield size={32}/><h3>الحساب ليس ضمن المسؤولات</h3><p>تم تسجيل الدخول، ولكن لم يُضف الحساب إلى جدول admin_users. لن تتمكني من إدارة الأعمال قبل منح الصلاحية عبر لوحة Supabase.</p><button className="outline-btn" onClick={logout}><LogOut size={16}/> تسجيل خروج</button></div>:<div className="admin-content"><div className="admin-toolbar"><span>مسؤولة المعرض: {session.user.email}</span><button onClick={logout} className="outline-btn"><LogOut size={16}/> خروج</button></div><div className="admin-columns"><form className="admin-form" onSubmit={submitArtwork}><h3>{editing?'تعديل عمل فني':'إضافة عمل فني جديد'}</h3><label>اسم الطالبة<input required maxLength={120} value={form.student_name} onChange={e=>setForm({...form,student_name:e.target.value})}/></label><div className="form-row"><label>الفصل<select value={form.class_id} onChange={e=>setForm({...form,class_id:Number(e.target.value)})}>{classes.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label>المجال الفني<select value={form.section} onChange={e=>setForm({...form,section:e.target.value})}>{sections.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div><label className="upload-file"><UploadCloud size={24}/><span>{form.image?.name|| (editing?'اختاري صورة جديدة لتغيير الصورة الحالية':'اختاري صورة JPG أو PNG أو WebP (حتى 5MB)')}</span><input type="file" accept="image/jpeg,image/png,image/webp" required={!editing} onChange={e=>setForm({...form,image:e.target.files?.[0]||null})}/></label>{savedPhoto&&<img className="admin-preview" src={savedPhoto} alt="الصورة الحالية"/>}<div className="admin-form-actions"><button type="submit" className="primary-btn" disabled={working}>{working?'جارٍ الحفظ...':editing?'حفظ التعديلات':'رفع العمل'}</button>{editing&&<button type="button" className="outline-btn" onClick={()=>openEditor()}>إلغاء التعديل</button>}</div></form><div className="admin-library"><h3>الأعمال المسجلة ({artworks.length})</h3>{artworks.length===0?<p className="dimmed">لا توجد أعمال مضافة بعد.</p>:artworks.map(a=><div className="admin-library-item" key={a.id}><img src={a.image_url} alt=""/><div><b>{a.student_name}</b><small>{classes.find(c=>c.id===Number(a.class_id))?.label} · {sections.find(s=>s.id===a.section)?.label}</small><div className="library-actions"><button disabled={working} onClick={()=>openEditor(a)}>تعديل</button><button disabled={working} className="danger-btn" onClick={()=>removeArtwork(a)}><Trash2 size={13}/> حذف</button></div></div></div>)}</div></div></div>}
-      {adminMessage&&<div className="admin-message" role="status">{adminMessage}</div>}
-    </section></div>}
+    </main>}
+
+    <footer className="footer">
+      <span>{SCHOOL}</span>
+      <span>معرض الفن الافتراضي · صُنع ليُكتشف</span>
+    </footer>
+
+    {activeArt && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setActiveArt(null) }}>
+      <section className="art-modal" role="dialog" aria-modal="true" aria-label="تفاصيل العمل الفني">
+        <button className="close-modal" onClick={() => setActiveArt(null)} aria-label="إغلاق"><X size={22} /></button>
+        <img src={activeArt.image_url} alt={'عمل فني للطالبة ' + activeArt.student_name} />
+        <div className="art-details">
+          <span className="eyebrow">ARTWORK DETAILS</span>
+          <h2>تفاصيل العمل الفني</h2>
+          <p><b>الطالبة:</b> {activeArt.student_name}</p>
+          <p><b>الفصل:</b> {classes.find(item => item.id === Number(activeArt.class_id))?.label}</p>
+          <p><b>نوع الفن:</b> {sections.find(item => item.id === activeArt.section)?.label}</p>
+          <button className="primary-btn" onClick={() => navigate({
+            page: 'exhibition',
+            classId: Number(activeArt.class_id),
+            section: activeArt.section,
+          })}>زيارة القاعة <ArrowLeft size={16} /></button>
+        </div>
+      </section>
+    </div>}
+
+    {adminOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setAdminOpen(false) }}>
+      <section className="admin-modal" role="dialog" aria-modal="true" aria-label="لوحة إدارة المعرض">
+        <div className="admin-header">
+          <div><span className="eyebrow">ADMINISTRATION</span><h2>إدارة الأعمال الفنية</h2></div>
+          <button onClick={() => setAdminOpen(false)} aria-label="إغلاق"><X size={22} /></button>
+        </div>
+        {cloudConfigured === null
+          ? <div className="admin-unconfigured">جارٍ تحميل إعدادات الإدارة...</div>
+          : !cloudConfigured
+            ? <div className="admin-unconfigured">
+              <Info size={32} /><h3>إعداد التخزين السحابي مطلوب</h3>
+              <p>واجهة المعرض تعمل الآن، لكن رفع الصور وتعديلها وحذفها غير مفعلة حتى تضبطي إعدادات Supabase وصلاحيات الإدارة.</p>
+              <p>لا تضعي أبدًا كلمة مرور أو مفتاح service_role في ملفات الموقع.</p>
+            </div>
+            : !session
+              ? <form className="admin-form" onSubmit={login}>
+                <h3>تسجيل دخول مسؤولة المعرض</h3>
+                <label>البريد الإلكتروني<input required type="email" value={authEmail} onChange={event => setAuthEmail(event.target.value)} autoComplete="email" /></label>
+                <label>كلمة المرور<input required type="password" value={authPassword} onChange={event => setAuthPassword(event.target.value)} autoComplete="current-password" /></label>
+                <button className="primary-btn" disabled={authBusy}><LogIn size={16} />{authBusy ? 'جارٍ التحقق...' : 'دخول'}</button>
+              </form>
+              : !isAdmin
+                ? <div className="admin-unconfigured">
+                  <Shield size={32} /><h3>الحساب ليس ضمن المسؤولات</h3>
+                  <p>تم تسجيل الدخول، ولكن لم يُضف الحساب إلى جدول admin_users. لن تتمكني من إدارة الأعمال قبل منح الصلاحية عبر لوحة Supabase.</p>
+                  <button className="outline-btn" onClick={logout}><LogOut size={16} /> تسجيل خروج</button>
+                </div>
+                : <div className="admin-content">
+                  <div className="admin-toolbar"><span>مسؤولة المعرض: {session.user.email}</span><button onClick={logout} className="outline-btn"><LogOut size={16} /> خروج</button></div>
+                  <div className="admin-columns">
+                    <form className="admin-form" onSubmit={submitArtwork}>
+                      <h3>{editing ? 'تعديل عمل فني' : 'إضافة عمل فني جديد'}</h3>
+                      <label>اسم الطالبة<input required maxLength={120} value={form.student_name} onChange={event => setForm({ ...form, student_name: event.target.value })} /></label>
+                      <div className="form-row">
+                        <label>الفصل<select value={form.class_id} onChange={event => setForm({ ...form, class_id: Number(event.target.value) })}>{classes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+                        <label>المجال الفني<select value={form.section} onChange={event => setForm({ ...form, section: event.target.value })}>{sections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+                      </div>
+                      <label className="upload-file">
+                        <UploadCloud size={24} />
+                        <span>{form.image?.name || (editing ? 'اختاري صورة جديدة لتغيير الصورة الحالية' : 'اختاري صورة JPG أو PNG أو WebP (حتى 5MB)')}</span>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" required={!editing} onChange={event => setForm({ ...form, image: event.target.files?.[0] || null })} />
+                      </label>
+                      {savedPhoto && <img className="admin-preview" src={savedPhoto} alt="الصورة الحالية" />}
+                      <div className="admin-form-actions">
+                        <button type="submit" className="primary-btn" disabled={working}>{working ? 'جارٍ الحفظ...' : editing ? 'حفظ التعديلات' : 'رفع العمل'}</button>
+                        {editing && <button type="button" className="outline-btn" onClick={() => openEditor()}>إلغاء التعديل</button>}
+                      </div>
+                    </form>
+                    <div className="admin-library">
+                      <h3>الأعمال المسجلة ({artworks.length})</h3>
+                      {artworks.length === 0
+                        ? <p className="dimmed">لا توجد أعمال مضافة بعد.</p>
+                        : artworks.map(item => <div className="admin-library-item" key={item.id}>
+                          <img src={item.image_url} alt="" />
+                          <div>
+                            <b>{item.student_name}</b>
+                            <small>{classes.find(klass => klass.id === Number(item.class_id))?.label} · {sections.find(section => section.id === item.section)?.label}</small>
+                            <div className="library-actions">
+                              <button disabled={working} onClick={() => openEditor(item)}>تعديل</button>
+                              <button disabled={working} className="danger-btn" onClick={() => removeArtwork(item)}><Trash2 size={13} /> حذف</button>
+                            </div>
+                          </div>
+                        </div>)}
+                    </div>
+                  </div>
+                </div>
+        }
+        {adminMessage && <div className="admin-message" role="status">{adminMessage}</div>}
+      </section>
+    </div>}
   </div>
 }
+
 export default App
