@@ -1,0 +1,58 @@
+.school-credits {
+  display: grid;
+  grid-template-columns: minmax(190px, .72fr) minmax(0, 1.28fr);
+  align-items: center;
+  gap: 22px;
+  margin-top: 25px;
+  padding: 22px 25px;
+  border: 1px solid #e7ded2;
+  border-radius: 17px;
+  background: linear-gradient(135deg, #fffdfa 0%, #f1ece3 100%);
+}
+.school-credits-heading h2 {
+  margin: 6px 0 0;
+  color: #2e4542;
+  font-size: 19px;
+  font-weight: 700;
+}
+.school-credits-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.school-credit-card {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 15px 17px;
+  border: 1px solid #e9e0d4;
+  border-right: 3px solid #b58d58;
+  border-radius: 12px;
+  background: #fff;
+}
+.school-credit-role {
+  color: #9a805e;
+  font-size: 10px;
+  font-weight: 700;
+}
+.school-credit-card strong {
+  color: #344946;
+  font-size: 14px;
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .school-credits {
+    grid-template-columns: 1fr;
+    gap: 13px;
+    margin-top: 18px;
+    padding: 17px 14px;
+  }
+  .school-credits-heading h2 { font-size: 16px; }
+  .school-credits-grid { gap: 8px; }
+  .school-credit-card { padding: 12px 10px; }
+  .school-credit-role { font-size: 9px; }
+  .school-credit-card strong { font-size: 12px; }
+}
+@media (max-width: 390px) {
+  .school-credits-grid { grid-template-columns: 1fr; }
+}
