@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Brush, ChevronLeft, ChevronRight,
-  Eye, Flower2, ImagePlus, Info, LogIn, LogOut, Move, Palette, Printer,
+  Eye, Flower2, ImagePlus, Info, LogIn, LogOut, Move, Palette, Stamp,
   Search, Settings2, Shield, Shapes, Trash2, UploadCloud, X
 } from 'lucide-react'
 import { SCHOOL, classes, sections, ROOM_ARTWORK_CAPACITY } from './data'
@@ -11,7 +11,7 @@ const World = lazy(() => import('./World'))
 const FIELD_ICONS = {
   drawing: Palette,
   ornament: Flower2,
-  printing: Printer,
+  printing: Stamp,
   ceramics: Shapes,
 }
 const emptyForm = { student_name: '', class_id: 1, section: 'drawing', image: null }
