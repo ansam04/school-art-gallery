@@ -342,8 +342,6 @@ function App() {
           </article>
         </div>
       </section>
-      <p className="portal-footnote"><Shield size={15} /> تُعرض الأعمال بعد إضافتها من لوحة الإدارة والحصول على الموافقات اللازمة للنشر.</p>
-
       <section className="field-section">
         <div className="section-heading">
           <div>
@@ -374,8 +372,7 @@ function App() {
           })}
         </div>
       </section>
-
-
+      <p className="portal-footnote"><Shield size={15} /> تُعرض الأعمال بعد إضافتها من لوحة الإدارة والحصول على الموافقات اللازمة للنشر.</p>
     </main>}
 
     {route.page === 'field' && currentSection && <main className="field-page">
