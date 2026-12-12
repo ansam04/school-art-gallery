@@ -5,6 +5,7 @@ import {
   Search, Settings2, Shield, Shapes, Trash2, UploadCloud, X
 } from 'lucide-react'
 import { SCHOOL, classes, sections, ROOM_ARTWORK_CAPACITY } from './data'
+import './credits.css'
 
 const World = lazy(() => import('./World'))
 const FIELD_ICONS = {
@@ -353,6 +354,23 @@ function App() {
               <ArrowUpRight className="field-card-arrow" size={20} />
             </a>
           })}
+        </div>
+      </section>
+
+      <section className="school-credits" aria-label="الإشراف والقيادة المدرسية">
+        <div className="school-credits-heading">
+          <span className="eyebrow">SCHOOL LEADERSHIP</span>
+          <h2>الإشراف والقيادة المدرسية</h2>
+        </div>
+        <div className="school-credits-grid">
+          <article className="school-credit-card">
+            <span className="school-credit-role">الإشراف الفني</span>
+            <strong>المعلمة أريج الفواز</strong>
+          </article>
+          <article className="school-credit-card">
+            <span className="school-credit-role">إدارة المدرسة</span>
+            <strong>المديرة ماجدة الرفاعي</strong>
+          </article>
         </div>
       </section>
       <p className="portal-footnote"><Shield size={15} /> تُعرض الأعمال بعد إضافتها من لوحة الإدارة والحصول على الموافقات اللازمة للنشر.</p>
