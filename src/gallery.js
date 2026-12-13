@@ -62,6 +62,72 @@ export async function saveArtwork(form, previous = null) {
   return result.data
 }
 
+export async function saveArtworksBatch(entries) {
+  if (!supabase) throw new Error('يرجى إعداد Supabase أولاً')
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new Error('لم يتم العثور على أعمال لرفعها')
+  }
+
+  const allowedSections = ['drawing', 'ornament', 'printing', 'ceramics']
+  const prepared = entries.map((entry, index) => {
+    const student_name = entry.student_name?.trim()
+    const class_id = Number(entry.class_id)
+    const section = entry.section
+    const file = entry.image
+
+    if (!student_name || student_name.length > 120) {
+      throw new Error('اسم الطالبة غير صحيح في العمل رقم ' + (index + 1))
+    }
+    if (!Number.isInteger(class_id) || class_id < 1 || class_id > 7 || !allowedSections.includes(section)) {
+      throw new Error('الفصل أو المجال غير صحيح في العمل رقم ' + (index + 1))
+    }
+    if (!file || !extension[file.type] || file.size > maxFileBytes || file.size <= 0) {
+      throw new Error('صورة العمل رقم ' + (index + 1) + ' يجب أن تكون JPG أو PNG أو WebP وألا تتجاوز 5 ميجابايت')
+    }
+    return { student_name, class_id, section, file }
+  })
+
+  const uploaded = []
+  try {
+    // Upload only three images at a time to avoid overwhelming the connection.
+    for (let i = 0; i < prepared.length; i += 3) {
+      const results = await Promise.allSettled(prepared.slice(i, i + 3).map(async entry => {
+        const image_path = crypto.randomUUID() + '.' + extension[entry.file.type]
+        const { error } = await supabase.storage.from(BUCKET).upload(image_path, entry.file, {
+          contentType: entry.file.type,
+          upsert: false,
+        })
+        if (error) throw new Error('تعذّر رفع صورة «' + entry.student_name + '»: ' + error.message)
+        return { ...entry, image_path }
+      }))
+
+      results.forEach(result => {
+        if (result.status === 'fulfilled') uploaded.push(result.value)
+      })
+      const failed = results.find(result => result.status === 'rejected')
+      if (failed) throw failed.reason
+    }
+
+    const values = uploaded.map(({ student_name, class_id, section, image_path }) => ({
+      student_name,
+      class_id,
+      section,
+      image_path,
+    }))
+    const { data, error } = await supabase.from('artworks').insert(values).select()
+    if (error) throw error
+    return data || []
+  } catch (exception) {
+    if (uploaded.length) {
+      const { error: cleanupError } = await supabase.storage.from(BUCKET).remove(
+        uploaded.map(item => item.image_path)
+      )
+      if (cleanupError) console.warn('Bulk upload cleanup pending:', cleanupError.message)
+    }
+    throw exception
+  }
+}
+
 export async function deleteArtwork(item) {
   if (!supabase) throw new Error('يرجى إعداد Supabase أولاً')
   const { error } = await supabase.from('artworks').delete().eq('id', item.id)
