@@ -16,6 +16,43 @@ const FIELD_ICONS = {
 }
 const emptyForm = { student_name: '', class_id: 1, section: 'drawing', image: null }
 
+function parseCsvRow(line) {
+  const values = []
+  let value = ''
+  let quoted = false
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i]
+    if (char === '"') {
+      if (quoted && line[i + 1] === '"') {
+        value += '"'
+        i += 1
+      } else {
+        quoted = !quoted
+      }
+    } else if (char === ',' && !quoted) {
+      values.push(value.trim())
+      value = ''
+    } else {
+      value += char
+    }
+  }
+  values.push(value.trim())
+  return values
+}
+
+function parseArtworkManifest(text) {
+  const lines = text.replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter(line => line.trim())
+  if (lines.length < 2) throw new Error('ملف الأسماء فارغ أو لا يحتوي على أعمال')
+  const headers = parseCsvRow(lines[0]).map(header => header.trim())
+  const required = ['student_name', 'class_id', 'section', 'image']
+  const missing = required.filter(key => !headers.includes(key))
+  if (missing.length) throw new Error('ملف الأسماء لا يحتوي على الأعمدة المطلوبة: ' + missing.join(', '))
+  return lines.slice(1).map(line => {
+    const values = parseCsvRow(line)
+    return Object.fromEntries(headers.map((header, index) => [header, values[index] || '']))
+  }).filter(row => row.student_name && row.image)
+}
+
 function parseRoute(hash = window.location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   const section = sections.find(item => item.id === parts[0])
@@ -55,6 +92,8 @@ function App() {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [savedPhoto, setSavedPhoto] = useState(null)
+  const [bulkManifest, setBulkManifest] = useState(null)
+  const [bulkFiles, setBulkFiles] = useState([])
 
   const currentSection = sections.find(item => item.id === route.section) || null
   const currentClass = classes.find(item => item.id === route.classId) || null
@@ -262,6 +301,56 @@ function App() {
       setAdminMessage(editing ? 'تم تعديل العمل بنجاح' : 'تم رفع العمل بنجاح')
     } catch (exception) {
       setAdminMessage('تعذّر حفظ العمل: ' + exception.message)
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function importArtworkBatch(event) {
+    event.preventDefault()
+    if (!isAdmin || !bulkManifest || bulkFiles.length === 0) {
+      setAdminMessage('اختاري ملف manifest.csv وصور الأعمال أولاً')
+      return
+    }
+
+    let entries
+    try {
+      const manifest = parseArtworkManifest(await bulkManifest.text())
+      const filesByName = new Map(bulkFiles.map(file => [file.name.toLocaleLowerCase(), file]))
+      const missingFiles = manifest
+        .filter(row => !filesByName.has(row.image.toLocaleLowerCase()))
+        .map(row => row.image)
+      if (missingFiles.length) {
+        throw new Error('لم يتم اختيار الصور التالية: ' + missingFiles.join('، '))
+      }
+
+      entries = manifest.map(row => ({
+        student_name: row.student_name,
+        class_id: Number(row.class_id),
+        section: row.section,
+        image: filesByName.get(row.image.toLocaleLowerCase()),
+      }))
+    } catch (exception) {
+      setAdminMessage('تعذّر قراءة ملف الأعمال: ' + exception.message)
+      return
+    }
+
+    const confirmed = window.confirm(
+      'سيتم إضافة ' + entries.length + ' عملاً فنياً إلى المعرض. تأكدي من اختيار الفصل والمجال الصحيحين، ولا تعيدي استيراد الملف نفسه حتى لا تتكرر الأعمال. هل تريدين المتابعة؟'
+    )
+    if (!confirmed) return
+
+    setWorking(true)
+    setAdminMessage('جارٍ رفع الأعمال وربط كل صورة باسم الطالبة...')
+    try {
+      const { saveArtworksBatch } = await import('./gallery')
+      const inserted = await saveArtworksBatch(entries)
+      await refreshAdminArtworks()
+      setBulkManifest(null)
+      setBulkFiles([])
+      setAdminMessage('تم رفع ' + inserted.length + ' عملاً فنياً بنجاح')
+    } catch (exception) {
+      setAdminMessage('تعذّر إكمال الرفع الجماعي: ' + exception.message)
     } finally {
       setWorking(false)
     }
@@ -550,6 +639,31 @@ function App() {
                 </div>
                 : <div className="admin-content">
                   <div className="admin-toolbar"><span>مسؤولة المعرض: {session.user.email}</span><button onClick={logout} className="outline-btn"><LogOut size={16} /> خروج</button></div>
+                  <form className="bulk-import-panel" onSubmit={importArtworkBatch}>
+                    <div className="bulk-import-heading">
+                      <div><span className="eyebrow">BULK ARTWORK UPLOAD</span><h3>رفع مجموعة أعمال دفعة واحدة</h3></div>
+                      <span className="bulk-import-count">18 لوحة جاهزة</span>
+                    </div>
+                    <p>فكّي ضغط ملف الأعمال، ثم اختاري ملف manifest.csv وصور JPG الثماني عشرة معًا. ستُربط كل صورة باسم الطالبة والفصل والمجال تلقائيًا.</p>
+                    <div className="bulk-import-fields">
+                      <label className="bulk-file-field">
+                        <strong>1. ملف أسماء الطالبات</strong>
+                        <input type="file" accept=".csv,text/csv" onChange={event => setBulkManifest(event.target.files?.[0] || null)} />
+                        <small>{bulkManifest?.name || 'اختاري manifest.csv'}</small>
+                      </label>
+                      <label className="bulk-file-field">
+                        <strong>2. صور الأعمال الفنية</strong>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={event => setBulkFiles(Array.from(event.target.files || []))} />
+                        <small>{bulkFiles.length ? bulkFiles.length + ' صورة مختارة' : 'اختاري الصور كلها دفعة واحدة'}</small>
+                      </label>
+                    </div>
+                    <div className="bulk-import-footer">
+                      <span>لا تعيدي استيراد الملف نفسه بعد نجاح الرفع حتى لا تتكرر الأعمال.</span>
+                      <button type="submit" className="primary-btn" disabled={working || !bulkManifest || bulkFiles.length === 0}>
+                        <UploadCloud size={16} />{working ? 'جارٍ رفع الأعمال...' : 'رفع الأعمال المحددة'}
+                      </button>
+                    </div>
+                  </form>
                   <div className="admin-columns">
                     <form className="admin-form" onSubmit={submitArtwork}>
                       <h3>{editing ? 'تعديل عمل فني' : 'إضافة عمل فني جديد'}</h3>
