@@ -56,3 +56,89 @@
 @media (max-width: 390px) {
   .school-credits-grid { grid-template-columns: 1fr; }
 }
+
+
+.bulk-import-panel {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 18px;
+  padding: 16px;
+  border: 1px solid #e7dccf;
+  border-radius: 12px;
+  background: #fffdf9;
+}
+.bulk-import-heading,
+.bulk-import-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bulk-import-heading h3 {
+  margin: 5px 0 0;
+  color: #344946;
+  font-size: 14px;
+}
+.bulk-import-count {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border-radius: 20px;
+  background: #f1ece3;
+  color: #826d4e;
+  font-size: 10px;
+  font-weight: 700;
+}
+.bulk-import-panel > p {
+  margin: 0;
+  color: #747a73;
+  font-size: 11px;
+  line-height: 1.9;
+}
+.bulk-import-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bulk-file-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px dashed #c9b99f;
+  border-radius: 9px;
+  background: #faf6ef;
+  color: #56635c;
+  font-size: 11px;
+}
+.bulk-file-field input {
+  width: 100%;
+  min-width: 0;
+  font-size: 11px;
+}
+.bulk-file-field small {
+  color: #8b887f;
+  overflow-wrap: anywhere;
+}
+.bulk-import-footer > span {
+  color: #8b887f;
+  font-size: 10px;
+  line-height: 1.8;
+}
+.bulk-import-footer .primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.bulk-import-footer .primary-btn:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+@media (max-width: 670px) {
+  .bulk-import-panel { padding: 13px; }
+  .bulk-import-fields { grid-template-columns: 1fr; }
+  .bulk-import-footer { align-items: stretch; flex-direction: column; }
+  .bulk-import-footer .primary-btn { width: 100%; }
+  .bulk-import-count { font-size: 9px; padding: 6px 8px; }
+}
