@@ -41,7 +41,7 @@ function parseCsvRow(line) {
 }
 
 function parseArtworkManifest(text) {
-  const lines = text.replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter(line => line.trim())
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim())
   if (lines.length < 2) throw new Error('ملف الأسماء فارغ أو لا يحتوي على أعمال')
   const headers = parseCsvRow(lines[0]).map(header => header.trim())
   const required = ['student_name', 'class_id', 'section', 'image']
